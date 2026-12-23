@@ -108,8 +108,10 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
   perSource = PER_SOURCE;
 
   constructor(server: PageServer, private readonly context: vscode.ExtensionContext, private readonly out: vscode.OutputChannel) {
-    this.host = new Host(server, "?chat=0&size=0.6B", true);
-    this.host.onHello(() => { this.isReady = false; this.publish("starting"); this.start().catch((e) => { out.appendLine(`weave: ${e.message || e}`); this.publish("error", String(e.message || e)); }); });
+    this.host = new Host(server, "?chat=0&size=0.6B&keep=0", true);
+    this.host.onHello(() => { this.isReady = false; this.failed = ""; this.life++; this.publish("starting"); this.start().catch((e) => { out.appendLine(`weave: ${e.message || e}`); this.publish("error", String(e.message || e)); }); });
+    const pulse = setInterval(() => this.checkPulse(), 30_000);
+    this.disposables.push({ dispose: () => clearInterval(pulse) });
     this.host.onMessage((m) => {
       if (m?.sun === "event" && m.kind === "log") out.appendLine(`[weave] ${m.line}`);
       if (m?.sun === "error" || m?.sun === "rejection") out.appendLine(`[weave] page ${m.sun}: ${m.message}`);
@@ -308,9 +310,43 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
 
   get up(): boolean { return this.isReady; }
 
+  // A page whose process dies (V8 out of memory, seen at 571,000 passages) sends nothing: every call just times out.
+  private life = 0;
+  private failed = "";
+  private revived: number[] = [];
+  private pulsing = false;
+  /** Asks the page for a sign of life and restarts it when none comes. */
+  async checkPulse(timeoutMs = 45_000): Promise<void> {
+    if (this.pulsing || this.failed || !this.life || !this.host.isOpen) return;
+    this.pulsing = true;
+    const life = this.life;
+    const ask = () => this.host.eval<boolean>("return true;", timeoutMs).catch(() => false);
+    // Twice, since a timer that slept with the machine fires before the page can answer.
+    const alive = (await ask()) || (await ask());
+    this.pulsing = false;
+    if (!alive && life === this.life && this.host.isOpen) this.revive("the page stopped answering");
+  }
+
+  /** Starts over in a fresh page, or gives up when that has not helped. Not ready meanwhile, so nothing is saved. */
+  private revive(why: string): void {
+    this.isReady = false;
+    this.revived = this.revived.filter((t) => Date.now() - t < 30 * 60_000);
+    if (this.revived.length >= 2) {
+      this.failed = `${why}; restarting it did not help. The saved weave is untouched. Reload the window to try again.`;
+      this.out.appendLine(`[weave] ${this.failed}`);
+      this.publish("error", this.failed);
+      return;
+    }
+    this.revived.push(Date.now());
+    this.out.appendLine(`[weave] ${why}; starting it again`);
+    this.publish("starting", `${why}; starting it again`);
+    this.host.reload();
+  }
+
   /** Makes sure the view exists and the page is in search-only mode with its reader up. */
   async ensure(timeoutMs = 180_000): Promise<void> {    if (!this.host.isOpen) { await vscode.commands.executeCommand("sunstone.weave.focus"); }
     if (this.isReady) return;
+    if (this.failed) throw new Error(this.failed);
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => { d.dispose(); reject(new Error("the weave did not come up (see the Black Window output)")); }, timeoutMs);
       const d = this.ready.event(() => { clearTimeout(t); d.dispose(); resolve(); });
@@ -319,6 +355,7 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
 
   // After hello: wait for the catalog, press Load with no model chosen (search-only under ?chat=0), wait for the reader.
   private async start(): Promise<void> {
+    const life = this.life;
     const t0 = Date.now();
     while (Date.now() - t0 < 60_000 && !(await this.host.eval<boolean>(`return !!(window.bw && document.querySelectorAll("#models .opt").length && !document.getElementById("load").disabled);`, 5000).catch(() => false))) await sleep(1000);
     await this.host.eval(`document.getElementById("load").click(); return true;`, 5000);
@@ -331,7 +368,14 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
     this.out.appendLine(`[weave] up in ${Math.round((Date.now() - t0) / 1000)} s`);
     // The saved weave comes back in one read (vectors included, no re-embedding) before anyone may index or search;
     // then only files whose mtime moved.
-    await this.restore().catch((e) => this.out.appendLine(`weave restore: ${e.message || e}`));
+    if (life !== this.life) return;
+    try { await this.restore(); } catch (e: any) {
+      if (life !== this.life) return;
+      // Ready on a part-filled page, the next save would drop every row that did not come back.
+      this.revive(`the saved weave did not load (${e.message || e})`);
+      return;
+    }
+    if (life !== this.life) return;
     this.isReady = true; this.ready.fire();
     this.publish("ready");
     for (const f of this.folders) this.indexFolder(vscode.Uri.file(f), true).catch((e) => this.out.appendLine(`weave ${f}: ${e.message || e}`));
@@ -385,11 +429,19 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
     if (!this.dir) return;
     const t0 = Date.now();
     this.format = await this.host.eval<string>("return SESSION_FORMAT;", 10_000).catch(() => this.format) || this.format;
-    let held = 0, vectors = 0, added = 0, direct = 0;
+    let held = 0, vectors = 0, added = 0, direct = 0, left = 0;
     const pageReader = await this.host.bw<{ memReader: string | null }>("health", []).then((h) => h?.memReader || "").catch(() => "");
     const meta = await this.readJson(vscode.Uri.joinPath(this.dir, "meta.json"));
     if (meta) {
       this.mtimes = new Map(Object.entries(meta.mtimes || {}));
+      // Rows of files the walk no longer covers (excluded since, or gone) are not loaded only to be dropped.
+      const walked = new Map<string, Set<string>>();
+      for (const f of this.folders) {
+        const uri = vscode.Uri.file(f);
+        const files = await vscode.workspace.findFiles(new vscode.RelativePattern(uri, "**/*"), this.excludeFor(uri));
+        if (files.length) walked.set(this.sourceName(f) + "/", new Set(files.map((u) => this.sourceName(f, u.fsPath))));
+      }
+      const uncovered = (source: string) => { for (const [base, set] of walked) if (source.startsWith(base)) return !set.has(source); return false; };
       let here: [string, vscode.FileType][] = [];
       try { here = await vscode.workspace.fs.readDirectory(this.dir); } catch { here = []; }
       for (const [name] of here) {
@@ -401,6 +453,7 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
         for (const [source, row] of Object.entries<any>(data.sources)) {
           this.persisted.set(source, (row.passages || []).length);
           this.placed.set(source, name);
+          if (uncovered(source)) { left += (row.passages || []).length; continue; }
           // Written before the threshold existed, or before it grew past it: the next save gives it its own file.
           if ((row.passages || []).length >= BIG_SOURCE && !name.startsWith("big-")) this.dirty.add(source);
           const reader = row.reader || "bge-small";
@@ -435,7 +488,8 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
     const secs = Math.round((Date.now() - t0) / 100) / 10;
     this.out.appendLine(`[weave] restored ${n.toLocaleString()} passages (files held ${held}, vectors ${vectors}, read as saved ${direct}, import added ${added}; ${this.mtimes.size} files) in ${secs} s`);
     this.lastRestore = { held, vectors, added, direct, now: n };
-    if (this.dirty.size) this.scheduleSave();
+    if (left) this.out.appendLine(`[weave] left out ${left.toLocaleString()} passages of files that are excluded or gone`);
+    if (this.dirty.size || left) this.scheduleSave();
     // Per-folder counts from the restored sources, so the panel is right before any re-weave.
     const sources = await this.host.bw<{ source: string; passages: number }[]>("sources", []).catch(() => []);
     // A file whose shard did not come back is not in the page, and its mtime must not let the re-weave skip it.
@@ -511,8 +565,10 @@ export class Weave implements vscode.WebviewViewProvider, vscode.Disposable {
     const files = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, "**/*"), this.excludeFor(folder));
     const list = files.filter((u) => weavable(u.fsPath));
     let passages = 0, done = 0, skipped = 0;
+    const life = this.life;
     const run = async (progress?: vscode.Progress<{ message?: string; increment?: number }>) => {
       for (const u of list) {
+        if (life !== this.life || !this.isReady) throw new Error("the page restarted; the folder is read again when it is up");
         const r = await this.indexFile(u, folder, force).catch((e) => { this.out.appendLine(`weave ${u.fsPath}: ${e.message || e}`); return { n: 0, skipped: false }; });
         passages += r.n; done++; if (r.skipped) skipped++;
         progress?.report({ message: `${done}/${list.length} files, ${passages.toLocaleString()} passages`, increment: 100 / list.length });

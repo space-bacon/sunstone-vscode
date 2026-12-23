@@ -2,7 +2,7 @@
   "name": "sunstone",
   "displayName": "Sunstone: Codebase Search for Copilot",
   "description": "Your coding agent has your files but cannot find them. Sunstone indexes the folders you open and gives any model in the picker, Copilot's included, a proper way to search them. Your own servers can join the picker too.",
-  "version": "0.1.10",
+  "version": "0.1.13",
   "publisher": "sunstonenorth",
   "author": "Sunstone North Lab LLC",
   "license": "SEE LICENSE IN LICENSE",
@@ -624,11 +624,12 @@
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.104.0",
     "@vscode/test-electron": "^2.4.1",
-    "@vscode/vsce": "^3.9.2",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "typescript": "^5.6.0"
   },
   "overrides": {
-    "@azure/msal-node": "^7.1.2"
+    "@azure/msal-node": "^7.1.2",
+    "minimatch": "^11.0.11"
   }
 }

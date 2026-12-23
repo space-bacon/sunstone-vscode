@@ -81,6 +81,7 @@ function shellHtml(pageUrl: string, frameOrigin: string, service = false): strin
     if (e.source === f.contentWindow) { vscode.postMessage(e.data); return; }
     const m = e.data; if (!m) return;
     if (m.sun === "eval") f.contentWindow.postMessage(m, ${JSON.stringify(frameOrigin)});
+    if (m.sun === "reload") f.src = f.src;
     if (m.sun === "panel" && ${service}) render(m);
   });
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -197,6 +198,9 @@ export class Host implements vscode.Disposable {
   showPanel(state: { state: "starting" | "ready" | "error"; title: string; folders?: { name: string; path: string; count?: number }[]; log?: string }): void {
     this.webview?.postMessage({ sun: "panel", ...state });
   }
+
+  /** Loads the page again from the shell around it, which still works when the page's own process has died. */
+  reload(): void { this.webview?.postMessage({ sun: "reload" }); }
 
   eval<T = unknown>(code: string, timeoutMs = 60_000): Promise<T> {
     const webview = this.webview;

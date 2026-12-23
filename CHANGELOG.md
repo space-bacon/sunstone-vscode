@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.13
+
+The listing now carries a result from the second edition of the Agent Memory Leaderboard, published 2026-11-19. Sunstone
+Memory, a hosted service we entered there, tied for 3rd of 11 commercial products on two coding measures and placed 4th
+of 11 on the coding board overall. The service used the same encoder as Sunstone. The result is the service's and not a
+test of this extension.
+
+Nothing in the extension's behaviour changed. `semver`, which only the build tools use, moved to 7.8.6
+(GHSA-rfgr-cjwv-66j6).
+
+## 0.1.12
+
+A weave page that dies no longer reads as an empty weave. On 2026-12-22 a store of 571,063 passages ran the hidden
+page out of memory while it was loading, and Chromium ended the page's process without a word to Sunstone. Every call
+then timed out, the panel said "memory up" with 0 passages in every folder, and searches had nothing to search. The
+saved weave was intact. Sunstone now asks the page for a sign of life every 30 seconds, restarts it when two in a row
+go unanswered, and says so in the panel. After two restarts in half an hour it stops and shows the error.
+
+A restore that fails now leaves the memory down instead of ready. Before, a page that came up part-filled could be
+saved, and a save drops the rows of sources the page does not hold.
+
+Rows of files that `sunstone.weave.exclude` covers now, or that are gone, are no longer loaded at start only to be
+dropped by the first re-weave. Excluding a large folder therefore helps a weave too big to load.
+
+The acceptance test ends the page with a real out-of-memory crash, refuses a restore, and excludes a woven file.
+
+## 0.1.11
+
+The weave page no longer tries to keep a second copy of the weave in browser storage. It treated the whole index as
+an open chat and wrote it to IndexedDB about 2.5 seconds after indexing. On a weave of 396,000 passages that write ran
+out of memory and logged `DataCloneError: Failed to execute 'put' on 'IDBObjectStore'`. The saved weave was not
+affected, because Sunstone keeps it in its own files. The hidden page shares browser storage with the Black Window
+chat panel, so it could also overwrite the chat last open there: in the acceptance test a one-turn chat was replaced
+by 1,251 weave passages. The page now keeps no chats, and a browser-storage write that throws is caught and logged.
+Both checks failed on 0.1.10 and pass here. Copies that earlier versions wrote stay in browser storage.
+
 ## 0.1.10
 
 Sunstone ships a custom agent, **Weave**, in the package. It had existed only as a file in a user's own prompts
