@@ -8,6 +8,9 @@ servers in VS Code's model picker, if you want to.
 
 Everything is indexed and held on your machine. There is no account and no key to hand over.
 
+**Sunstone Memory, our hosted service built on the same encoder, tied for 3rd of 11 commercial products on two coding
+measures of the [Agent Memory Leaderboard](#agent-memory-leaderboard)'s second edition.**
+
 ![Your AI already has your code. It just cannot find it.](https://sunstonenorth.com/gallery/sunstone-1.png)
 
 ## What it does
@@ -76,6 +79,26 @@ losses, sign p 0.044). On a replay of the published search path it places it fir
 p 0.00013). It weaves the folder behind the last row, which has since grown to 10 files and 626 passages, in
 1.47 to 1.48 s over three runs, 426 passages a second, where bge-small takes 2.18 to 2.19 s, 286 a second, on
 the same machine, since it runs from a half-precision file.
+
+## Agent Memory Leaderboard
+
+Sunstone Memory, our entry in the second edition of the [Agent Memory Leaderboard](https://agentmemoryleaderboard.ai/)
+(published 2026-11-19), **tied for 3rd of 11 commercial products** on two coding measures:
+
+| coding measure | resolved | place |
+| --- | --- | --- |
+| All tasks, with noisy memory (150 tasks) | 59.33% | tied 3rd, with two others |
+| Bug fixes, with relevant memory (99 tasks) | 52.53% | tied 3rd, with one other |
+
+Over the whole commercial coding board it placed 4th of 11, at 57.67%. The entry was a hosted
+service, version 0.1.0, closed on 2026-12-22. It was built on Black Window's weave with the same encoder
+Sunstone ships, and ranked passages by that encoder fused with BM25. This is a result for that service, not a test of
+the extension.
+
+<p>
+  <img src="https://raw.githubusercontent.com/space-bacon/sunstone-vscode/main/docs/aml/aml-cycle2-coding-noisy-resolved.png" width="360" alt="Official Agent Memory Leaderboard graphic, second edition, commercial products, coding track, total resolve rate with noisy memory: MemoraX 68.67%, atlas-harness 63.33%, then lian-shan, Sunstone Memory and MemBraince tied 3rd at 59.33%">
+  <img src="https://raw.githubusercontent.com/space-bacon/sunstone-vscode/main/docs/aml/aml-cycle2-coding-relevant-bugfix.png" width="360" alt="Official Agent Memory Leaderboard graphic, second edition, commercial products, coding track, bug fixes with relevant memory: MemoraX 65.66%, atlas-harness 58.59%, then Sunstone Memory and Shiliu AI Memory Base V0.9 tied 3rd at 52.53%">
+</p>
 
 ## Getting started
 
