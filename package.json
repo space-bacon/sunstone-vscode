@@ -630,6 +630,6 @@
   },
   "overrides": {
     "@azure/msal-node": "^7.1.2",
-    "minimatch": "^11.0.11"
+    "minimatch": "^11.0.31"
   }
 }
